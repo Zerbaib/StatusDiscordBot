@@ -1,0 +1,20 @@
+[package]
+name = "status-discord-bot"
+version = "2.0.0"
+edition = "2021"
+description = "A Discord bot to check the status and ping of servers by IP"
+license-file = "LICENSE"
+
+[dependencies]
+poise = "0.7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+surge-ping = "0.9"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+strip = true
+lto = "thin"
