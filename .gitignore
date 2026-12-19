@@ -1,5 +1,4 @@
-*.pyc
-utils/statues.py
+/target
 config.json
 servers.json
-.venv/*
+*.json.tmp
