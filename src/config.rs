@@ -46,6 +46,59 @@ pub struct Config {
     pub fail_threshold: u32,
     #[serde(default)]
     pub emojis: Emojis,
+    /// RackLine mode: when `rackline.url` is set, the panel is built from the
+    /// RackLine status API instead of the bot's own pings.
+    #[serde(default)]
+    pub rackline: RacklineConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RacklineConfig {
+    /// Address of `rl status --serve`, e.g. `http://127.0.0.1:8484` or
+    /// `https://status.example.com`. Empty: RackLine mode is off.
+    #[serde(default)]
+    pub url: String,
+    /// Public address of the status page, for the button under the panel.
+    /// Empty: `url` when it is https, otherwise no button.
+    #[serde(default)]
+    pub page_url: String,
+    /// Seconds between two reads of the API (minimum 5). The panel is only
+    /// edited when RackLine has produced a new report.
+    #[serde(default = "default_poll_s")]
+    pub poll_s: u64,
+}
+
+fn default_poll_s() -> u64 {
+    10
+}
+
+impl Default for RacklineConfig {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            page_url: String::new(),
+            poll_s: default_poll_s(),
+        }
+    }
+}
+
+impl RacklineConfig {
+    pub fn enabled(&self) -> bool {
+        !self.url.trim().is_empty()
+    }
+
+    /// Link for the panel title and button.
+    pub fn page(&self) -> Option<String> {
+        let page = self.page_url.trim();
+        let url = self.url.trim();
+        if page.starts_with("http://") || page.starts_with("https://") {
+            Some(page.to_string())
+        } else if url.starts_with("https://") {
+            Some(url.trim_end_matches('/').to_string())
+        } else {
+            None
+        }
+    }
 }
 
 fn default_del_time() -> u64 {
@@ -66,12 +119,13 @@ impl Default for Config {
             del_time: default_del_time(),
             fail_threshold: default_fail_threshold(),
             emojis: Emojis::default(),
+            rackline: RacklineConfig::default(),
         }
     }
 }
 
 pub enum LoadOutcome {
-    Ready(Config),
+    Ready(Box<Config>),
     /// A template was written; the user must edit it.
     Created(PathBuf),
     /// The file still holds the template values.
@@ -95,7 +149,7 @@ impl Config {
         {
             return Ok(LoadOutcome::NotConfigured);
         }
-        Ok(LoadOutcome::Ready(cfg))
+        Ok(LoadOutcome::Ready(Box::new(cfg)))
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {

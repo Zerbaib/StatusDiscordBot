@@ -36,6 +36,17 @@ async fn server_names(ctx: Ctx<'_>, partial: &str) -> CreateAutocompleteResponse
     CreateAutocompleteResponse::new().set_choices(choices)
 }
 
+/// In RackLine mode the services are managed in RackLine, not here.
+fn ping_mode_only(ctx: Ctx<'_>) -> Result<(), Error> {
+    if ctx.data().rackline.is_some() {
+        bail!(
+            "The panel follows RackLine: publish or remove services in RackLine \
+             (TUI: key `P`, GUI: Settings › Status page)."
+        );
+    }
+    Ok(())
+}
+
 /// Sends the confirmation embed by DM, as the Python bot did, and answers in the channel.
 async fn confirm(ctx: Ctx<'_>, embed: CreateEmbed) -> Result<(), Error> {
     if let Err(e) = ctx
@@ -58,6 +69,7 @@ async fn add(
     #[description = "Display name"] name: String,
     #[description = "IP address or hostname"] ip: String,
 ) -> Result<(), Error> {
+    ping_mode_only(ctx)?;
     let (name, ip) = (name.trim().to_string(), ip.trim().to_string());
     if name.is_empty() || ip.is_empty() {
         bail!("Name and IP cannot be empty.");
@@ -74,6 +86,7 @@ async fn remove(
     #[autocomplete = "server_names"]
     server: String,
 ) -> Result<(), Error> {
+    ping_mode_only(ctx)?;
     let removed = ctx.data().store.remove(&server).await?;
     confirm(ctx, embeds::removed(&removed.name, &removed.ip)).await
 }
@@ -87,6 +100,7 @@ async fn maintenance(
     server: String,
     #[description = "idle (orange) or not_here (grey)"] option: Mode,
 ) -> Result<(), Error> {
+    ping_mode_only(ctx)?;
     let (name, enabled) = ctx
         .data()
         .store
@@ -116,6 +130,41 @@ async fn maintenance(
 /// Show the configured servers
 #[poise::command(slash_command, owners_only)]
 async fn list(ctx: Ctx<'_>) -> Result<(), Error> {
+    if ctx.data().rackline.is_some() {
+        let report = ctx.data().last_report.lock().await.clone();
+        let embed = match report {
+            None => CreateEmbed::new()
+                .title("RackLine")
+                .description("No report read from RackLine yet."),
+            Some(r) => {
+                let body = r
+                    .services()
+                    .map(|s| {
+                        format!(
+                            "`{}` **{}** ({}, {}): {}",
+                            s.id,
+                            s.nom,
+                            s.groupe,
+                            s.kind,
+                            s.etat.replace('_', " ")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let body: String = body.chars().take(4000).collect();
+                CreateEmbed::new()
+                    .title(format!("{} services in RackLine", r.global.total))
+                    .description(if body.is_empty() {
+                        "No service published in RackLine.".to_string()
+                    } else {
+                        body
+                    })
+            }
+        };
+        ctx.send(CreateReply::default().embed(embed).ephemeral(true))
+            .await?;
+        return Ok(());
+    }
     let servers = ctx.data().store.snapshot().await;
     let body = if servers.is_empty() {
         "No server yet. Use `/add`.".to_string()
