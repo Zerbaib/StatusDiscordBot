@@ -1646,6 +1646,7 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "poise",
+ "reqwest",
  "serde",
  "serde_json",
  "surge-ping",

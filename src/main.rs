@@ -1,10 +1,13 @@
-//! StatusDiscordBot: pings a list of servers and keeps a status embed up to date
-//! in a Discord channel. The owner gets a DM when a server goes down or comes back.
+//! StatusDiscordBot: keeps a status panel (one embed) up to date in a Discord
+//! channel. The states come either from a RackLine status page (RackLine mode)
+//! or from the bot's own pings. The owner gets a DM when something goes down or
+//! comes back.
 
 mod commands;
 mod config;
 mod embeds;
 mod ping;
+mod rackline;
 mod status;
 mod store;
 
@@ -23,7 +26,12 @@ pub type Ctx<'a> = poise::Context<'a, Arc<Data>, Error>;
 pub struct Data {
     pub config: Mutex<Config>,
     pub store: store::Store,
-    pub pinger: ping::Pinger,
+    /// Ping mode only (`None` in RackLine mode).
+    pub pinger: Option<ping::Pinger>,
+    /// RackLine mode only.
+    pub rackline: Option<rackline::Client>,
+    /// Last report read from RackLine, for `/list`.
+    pub last_report: Mutex<Option<rackline::Report>>,
     /// Wakes the status loop right away (after /add, /remove, /maintenance).
     pub refresh: Notify,
 }
@@ -45,7 +53,7 @@ async fn main() {
 
 async fn run() -> Result<()> {
     let config = match Config::load(Path::new(CONFIG_PATH))? {
-        LoadOutcome::Ready(c) => c,
+        LoadOutcome::Ready(c) => *c,
         LoadOutcome::Created(p) => {
             println!(
                 "[101] {} was created\n[101] Fill it in, then start the bot again.",
@@ -61,9 +69,18 @@ async fn run() -> Result<()> {
         }
     };
 
+    let (pinger, rackline) = if config.rackline.enabled() {
+        info!("RackLine mode: {}", config.rackline.url.trim());
+        (None, Some(rackline::Client::new(&config.rackline.url)?))
+    } else {
+        (Some(ping::Pinger::new()?), None)
+    };
+
     let data = Arc::new(Data {
         store: store::Store::open(store::SERVERS_PATH)?,
-        pinger: ping::Pinger::new()?,
+        pinger,
+        rackline,
+        last_report: Mutex::new(None),
         config: Mutex::new(config.clone()),
         refresh: Notify::new(),
     });

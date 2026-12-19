@@ -35,7 +35,12 @@ can_ping_unprivileged() {
     return 1
 }
 
-if [ "$(id -u)" -ne 0 ] && ! can_ping_unprivileged; then
+# RackLine mode (rackline.url set in config.json) sends no ping.
+rackline_mode() {
+    [ -f config.json ] && grep -Eq '"url"[[:space:]]*:[[:space:]]*"[^"]+"' config.json
+}
+
+if ! rackline_mode && [ "$(id -u)" -ne 0 ] && ! can_ping_unprivileged; then
     if command -v getcap >/dev/null 2>&1 && getcap "$BIN" | grep -q cap_net_raw; then
         :
     elif command -v setcap >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
